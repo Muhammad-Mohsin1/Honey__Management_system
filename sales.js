@@ -1,0 +1,70 @@
+
+let editingId=null;
+function salesPage(){
+ const sales=getSales().sort((a,b)=>new Date(b.date)-new Date(a.date));
+ shell("Sales","sales",`<div class="card" id="new"><h2>${editingId?"Edit Sale":"Create New Sale"}</h2>
+ <form id="saleForm"><div class="form-grid"><label>Customer Name<input id="custName" required><span class="field-error" id="custNameError"></span></label><label>Contact Number<input id="custPhone" required inputmode="numeric" pattern="[0-9]{11}" minlength="11" maxlength="11" placeholder="03XXXXXXXXX"><span class="field-error" id="custPhoneError"></span></label><label>Email<input id="custEmail" type="email"><span class="field-error" id="custEmailError"></span></label><label>Address<textarea id="custAddress" required></textarea><span class="field-error" id="custAddressError"></span></label></div>
+ <h2 style="margin-top:22px">Items</h2><div id="items" class="sale-items"></div><div class="product-actions"><button type="button" class="btn secondary" id="addItem">+ Add Product</button><button type="button" class="btn danger" id="removeItem">− Remove Product</button></div>
+ <div class="form-grid three" style="margin-top:18px"><label>Discount<div class="discount-control"><input id="discount" type="number" min="0" step="0.01" value="0"><select id="discountType" aria-label="Discount type"><option value="percent">%</option><option value="amount">PKR</option></select></div><span class="field-error" id="discountError"></span></label><label>Paid Amount<input id="paid" type="number" min="0" step="0.01" value="0"><span class="field-error" id="paidError"></span></label><label>Payment Status<select id="paymentStatus"><option>Paid</option><option>Partial</option><option>Remaining</option></select></label></div>
+ <div class="card" style="margin-top:16px;background:#faf7f0"><div class="kpi-list"><div class="kpi"><span>Subtotal</span><strong id="subtotal">PKR 0.00</strong></div><div class="kpi"><span>Grand Total</span><strong id="grand">PKR 0.00</strong></div><div class="kpi"><span>Remaining</span><strong id="remaining">PKR 0.00</strong></div></div></div>
+ <div class="form-actions"><button type="button" class="btn secondary" onclick="resetSale()">Clear</button><button class="btn primary" type="submit">Save Sale & Generate Invoice</button></div></form></div>
+ <div class="card" style="margin-top:16px"><div class="toolbar"><input id="search" placeholder="Search invoice, customer or phone"><select id="statusFilter"><option value="">All Statuses</option><option>Paid</option><option>Partial</option><option>Remaining</option></select></div><div id="salesTable"></div></div>`);
+ setupSaleForm();renderSalesTable();
+}
+function productOptions(selected){return getProducts().map(p=>`<option value="${p.id}" ${p.id===selected?"selected":""}>${esc(p.name)} ${esc(p.variant)} — ${money(p.price)}</option>`).join("")}
+function addItem(data={}){const box=document.getElementById("items"),products=getProducts();if(!products.length){box.innerHTML='<div class="empty">No products available. Add a product from the Products page first.</div>';return}const row=document.createElement("div");row.className="sale-row";row.innerHTML=`<label>Product<select class="item-product" required>${productOptions(data.productId)}</select><span class="field-error item-product-error"></span></label><label>Qty<input class="item-qty" type="number" min="1" step="1" value="${data.quantity||1}" required><span class="field-error item-qty-error"></span></label><label>Unit Price<input class="item-price" type="number" min="0" step="0.01" value="${data.unitPrice??(getProducts()[0]?.price||0)}" required><span class="field-error item-price-error"></span></label><label>Total<input class="item-total" readonly value="0"></label>`;box.appendChild(row);
+ row.querySelector(".item-qty").oninput=()=>{clearItemError(row,"item-qty-error");calc()};row.querySelector(".item-price").oninput=()=>{clearItemError(row,"item-price-error");calc()};row.querySelector(".item-product").onchange=()=>{clearItemError(row,"item-product-error");const p=getProducts().find(x=>x.id===row.querySelector(".item-product").value);row.querySelector(".item-price").value=p?.price||0;calc()};calc();
+}
+function calc(){let sub=0;document.querySelectorAll(".sale-row").forEach(r=>{const q=Number(r.querySelector(".item-qty").value||0),p=Number(r.querySelector(".item-price").value||0),t=q*p;r.querySelector(".item-total").value=t.toFixed(2);sub+=t});const rawDiscount=Math.max(0,Number(document.getElementById("discount")?.value||0));const type=document.getElementById("discountType")?.value||"percent";const dis=type==="percent"?Math.min(sub,sub*rawDiscount/100):Math.min(sub,rawDiscount);const grand=Math.max(0,sub-dis);const paid=Math.min(grand,Math.max(0,Number(document.getElementById("paid")?.value||0)));document.getElementById("subtotal").textContent=money(sub);document.getElementById("grand").textContent=money(grand);document.getElementById("remaining").textContent=money(grand-paid);if(document.getElementById("paymentStatus"))document.getElementById("paymentStatus").value=paid>=grand&&grand>0?"Paid":paid>0?"Partial":"Remaining"}
+function setupSaleForm(){document.getElementById("addItem").onclick=()=>addItem();document.getElementById("removeItem").onclick=()=>{const rows=document.querySelectorAll(".sale-row");if(rows.length){rows[rows.length-1].remove();calc()}};document.getElementById("discount").oninput=()=>{setFieldError("discountError","");calc()};document.getElementById("discountType").onchange=calc;document.getElementById("paid").oninput=()=>{setFieldError("paidError","");calc()};const phone=document.getElementById("custPhone");phone.addEventListener("input",()=>{phone.value=phone.value.replace(/\D/g,"").slice(0,11);setFieldError("custPhoneError",phone.value.length===11?"":`Enter exactly 11 digits (${phone.value.length}/11).`)});phone.addEventListener("keydown",e=>{if(["Backspace","Delete","ArrowLeft","ArrowRight","Tab","Home","End"].includes(e.key)||e.ctrlKey||e.metaKey)return;if(!/\d/.test(e.key))e.preventDefault()});addItem();document.getElementById("saleForm").onsubmit=saveSale;document.getElementById("search").oninput=renderSalesTable;document.getElementById("statusFilter").onchange=renderSalesTable}
+function saveSale(e){e.preventDefault();
+ const phone=document.getElementById("custPhone").value.trim(), address=document.getElementById("custAddress").value.trim(), name=document.getElementById("custName").value.trim(), email=document.getElementById("custEmail").value.trim();
+ clearFieldErrors();
+ let valid=true;
+ if(!name){setFieldError("custNameError","Customer name is required.");valid=false}
+ if(!/^\d{11}$/.test(phone)){setFieldError("custPhoneError","Contact number must contain exactly 11 digits.");valid=false}
+ if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setFieldError("custEmailError","Enter a valid email address.");valid=false}
+ if(!address){setFieldError("custAddressError","Customer address is required.");valid=false}
+ const discountValue=Math.max(0,Number(document.getElementById("discount").value||0));
+ if(!Number.isFinite(discountValue)){setFieldError("discountError","Enter a valid discount.");valid=false}
+ if(document.getElementById("discountType").value==="percent" && discountValue>100){setFieldError("discountError","Percentage discount cannot exceed 100%.");valid=false}
+ const rows=[...document.querySelectorAll(".sale-row")];
+ if(!rows.length){setFieldError("discountError","Add at least one product before saving.");valid=false}
+ rows.forEach(row=>{
+   const product=row.querySelector(".item-product").value;
+   const qty=Number(row.querySelector(".item-qty").value);
+   const price=Number(row.querySelector(".item-price").value);
+   if(!product){setFieldError(row.querySelector(".item-product-error").id,"Select a product.");valid=false}
+   if(!Number.isInteger(qty) || qty<1){setFieldError(row.querySelector(".item-qty-error").id,"Quantity must be at least 1.");valid=false}
+   if(!Number.isFinite(price) || price<0){setFieldError(row.querySelector(".item-price-error").id,"Enter a valid price.");valid=false}
+ });
+ const paidValue=Math.max(0,Number(document.getElementById("paid").value||0));
+ if(!Number.isFinite(paidValue)){setFieldError("paidError","Enter a valid paid amount.");valid=false}
+ const preliminarySubtotal=rows.reduce((sum,row)=>sum+(Number(row.querySelector(".item-qty").value)||0)*(Number(row.querySelector(".item-price").value)||0),0);
+ const discountAmount=document.getElementById("discountType").value==="percent"?Math.min(preliminarySubtotal,preliminarySubtotal*discountValue/100):Math.min(preliminarySubtotal,discountValue);
+ const preliminaryGrand=Math.max(0,preliminarySubtotal-discountAmount);
+ if(paidValue>preliminaryGrand){setFieldError("paidError","Paid amount cannot be greater than the invoice total.");valid=false}
+ if(!valid){
+   const firstError=document.querySelector(".field-error:not(:empty)");
+   firstError?.scrollIntoView({behavior:"smooth",block:"center"});
+   return;
+ }
+ const items=rows.map(r=>{const p=getProducts().find(x=>x.id===r.querySelector(".item-product").value);const quantity=Number(r.querySelector(".item-qty").value),unitPrice=Number(r.querySelector(".item-price").value);return {productId:p.id,variant:p.variant,quantity,unitPrice,total:quantity*unitPrice}});const sub=items.reduce((a,i)=>a+i.total,0),discountType=document.getElementById("discountType").value,discount=Math.min(sub,discountType==="percent"?sub*discountValue/100:discountValue),grand=Math.max(0,sub-discount),paid=Math.max(0,Math.min(grand,Number(document.getElementById("paid").value||0)));
+ const old=editingId?getSales().find(s=>s.id===editingId):null; const products=getProducts(); if(items.some(i=>{const p=products.find(x=>x.id===i.productId); return daysToExpiry(p?.expiryDate)!==null && daysToExpiry(p.expiryDate)<0})){alert("Cannot sell an expired product.");return} if(!old){for(const i of items){const p=products.find(x=>x.id===i.productId);if(i.quantity>p.stock){alert(`Insufficient stock for Honey ${p.variant}. Available: ${p.stock}`);return}}}
+ const sale={id:editingId||crypto.randomUUID(),invoiceNo:old?.invoiceNo||nextInvoice(),date:old?.date||new Date().toISOString(),customer:{name:document.getElementById("custName").value.trim(),phone:document.getElementById("custPhone").value.trim(),email:document.getElementById("custEmail").value.trim(),address:document.getElementById("custAddress").value.trim()},items,subtotal:sub,discount,discountValue,discountType,grandTotal:grand,paidAmount:paid,remainingAmount:grand-paid,paymentStatus:paid>=grand&&grand>0?"Paid":paid>0?"Partial":"Remaining"};
+ let sales=getSales();if(old){ // restore old inventory then validate new stock
+   old.items.forEach(i=>{const p=products.find(x=>x.id===i.productId);if(p)p.stock+=i.quantity});
+   for(const i of items){const p=products.find(x=>x.id===i.productId);if(i.quantity>p.stock){alert(`Insufficient stock for Honey ${p.variant}.`);old.items.forEach(x=>{const p2=products.find(y=>y.id===x.productId);if(p2)p2.stock-=x.quantity});return}}
+   sales=sales.map(s=>s.id===editingId?s:s);
+   const idx=sales.findIndex(s=>s.id===editingId);sales[idx]=sale;
+ }else sales.push(sale);
+ items.forEach(i=>{const p=products.find(x=>x.id===i.productId);p.stock-=i.quantity});saveProducts(products);saveSales(sales);recomputeCustomers();editingId=null;toast("Sale saved successfully.");openInvoice(sale.id);salesPage();
+}
+function renderSalesTable(){const q=(document.getElementById("search")?.value||"").toLowerCase(),f=document.getElementById("statusFilter")?.value||"";let ss=getSales().filter(s=>(!q||s.invoiceNo.toLowerCase().includes(q)||s.customer.name.toLowerCase().includes(q)||s.customer.phone.toLowerCase().includes(q))&&(!f||s.paymentStatus===f));document.getElementById("salesTable").innerHTML=ss.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Total</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead><tbody>${ss.map(s=>`<tr><td>${s.invoiceNo}</td><td>${dateStr(s.date)}</td><td>${esc(s.customer.name)}</td><td>${money(s.grandTotal)}</td><td>${money(s.paidAmount)}</td><td>${money(s.remainingAmount)}</td><td>${statusBadge(s.paymentStatus)}</td><td class="actions"><button class="btn secondary" onclick="openInvoice('${s.id}')">Invoice</button><button class="btn secondary" onclick="editSale('${s.id}')">Edit</button><button class="btn danger" onclick="deleteSale('${s.id}')">Delete</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">No sales records found.</div>`}
+function editSale(id){const s=getSales().find(x=>x.id===id);if(!s)return;editingId=id;document.getElementById("custName").value=s.customer.name;document.getElementById("custPhone").value=s.customer.phone;document.getElementById("custEmail").value=s.customer.email;document.getElementById("custAddress").value=s.customer.address;document.getElementById("discount").value=s.discountType==="percent"?s.discountValue:(s.discountType==="amount"?s.discountValue:(s.discount||0));document.getElementById("discountType").value=s.discountType||"amount";document.getElementById("paid").value=s.paidAmount;document.getElementById("items").innerHTML="";s.items.forEach(addItem);calc();scrollTo({top:0,behavior:"smooth"})}
+function deleteSale(id){if(!confirm("Delete this sale? Inventory and totals will be restored."))return;const ss=getSales(),s=ss.find(x=>x.id===id),ps=getProducts();s.items.forEach(i=>{const p=ps.find(x=>x.id===i.productId);if(p)p.stock+=i.quantity});saveProducts(ps);saveSales(ss.filter(x=>x.id!==id));recomputeCustomers();toast("Sale deleted.");renderSalesTable()}
+function resetSale(){editingId=null;document.getElementById("saleForm").reset();document.getElementById("items").innerHTML="";addItem();calc()}
+function clearItemError(row,className){const el=row.querySelector("."+className);if(el)el.textContent=""}
+function setFieldError(id,msg){const el=document.getElementById(id);if(el)el.textContent=msg||""}
+function clearFieldErrors(){document.querySelectorAll(".field-error").forEach(e=>e.textContent="")}
+salesPage();
